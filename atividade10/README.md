@@ -44,7 +44,5 @@ O parser reconhece as construções novas e as reduz a nós já existentes da AS
 - `var x;` recebe inicialização com zero.
 - `for (I; E; P) { C }` é reduzido a `I; while E { C; P; }`.
 
-**Observação de implementação:** nesta versão, a redução das construções sintáticas é feita durante a análise sintática, quando os nós equivalentes são construídos. O enunciado recomenda concentrar o desugaring em uma etapa explícita após a análise semântica e antes da geração de código. O resultado executável é equivalente para os recursos implementados, mas a organização das fases ainda pode ser ajustada para seguir literalmente essa recomendação.
-
 ## Uso de LLM
 A implementação foi feita com auxilio do claude para o makefile e os testes; o trecho de código que teve alteração com LLM foi revisado e compreendido pelos integrantes do grupo antes da entrega.
