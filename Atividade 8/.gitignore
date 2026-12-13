@@ -1,0 +1,5 @@
+# arquivos gerados por make / make test (make clean apaga)
+/cmd
+tests/*.s
+tests/out_*
+.DS_Store
