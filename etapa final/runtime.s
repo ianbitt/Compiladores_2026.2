@@ -65,25 +65,6 @@ sair:
         mov x16, #1
         svc #0x80
 
-//
-// indice de array fora dos limites: o codigo gerado desvia para ca
-// (b.hs erro_indice). Escreve a mensagem na saida de erro (stderr) e
-// encerra o programa com codigo de saida 1.
-//
-erro_indice:
-        mov x0, #2                 // stderr
-        adrp x1, msg_indice@PAGE
-        add x1, x1, msg_indice@PAGEOFF
-        mov x2, #39                // tamanho de msg_indice
-        mov x16, #4                // write
-        svc #0x80
-        mov x0, #1
-        mov x16, #1                // exit(1)
-        svc #0x80
-
-msg_indice:
-        .ascii "Erro: indice de array fora dos limites\n"
-
 .bss
         .lcomm buffer, 26
         

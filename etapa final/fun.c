@@ -10,8 +10,7 @@
    programa ::= decl* 'main' '{' cmd* 'return' exp ';' '}'
    decl     ::= vardecl | fundecl
    fundecl  ::= 'fun' id '(' arglist? ')' '{' vardecl* cmd* 'return' exp ';' '}'
-   arglist  ::= param (',' param)*
-   param    ::= id | id '[' ']'
+   arglist  ::= id (',' id)*
    vardecl  ::= 'var' id ('=' exp)? ';' | 'var' id '[' num ']' ';'
    cmd      ::= if | while | for | atrib
    if       ::= 'if' exp '{' cmd* '}' ('else' '{' cmd* '}')?
@@ -28,13 +27,11 @@
    prim     ::= num | id | id '[' exp ']' | '(' exp ')' | chamada | '-' prim | '!' prim
    chamada  ::= id '(' (exp (',' exp)*)? ')'
 
-   Arrays (etapa final):
+   Arrays (etapa final), globais ou locais:
      var v[N];      array de N inteiros (N constante), comeca zerado
-     v[i]           leitura de um elemento; o indice e verificado em tempo
-                    de execucao e um indice fora de 0..N-1 encerra o programa
+     v[i]           leitura de um elemento (o indice nao e verificado)
      v[i] op= E     atribuicao a um elemento (=, +=, -=, *=, /=, ++, --)
-     fun f(v[])     parametro array, passado por referencia; na chamada
-                    usa-se apenas o nome do array: f(v)
+   Arrays nao podem ser passados para funcoes.
 
    Acucar sintatico (Atividade 10): as extensoes abaixo sao transformadas
    em construcoes basicas ja durante a analise sintatica, de modo que a
@@ -333,24 +330,20 @@ typedef enum {
    Classe de uma variavel, preenchida pela analise semantica:
      CL_GLOBAL      escalar global (var_<nome> no BSS)
      CL_LOCAL       escalar local ou parametro, em [x29, #desloc]
-     CL_VET_GLOBAL  array global (var_<nome> no BSS, tam elementos)
-     CL_VET_LOCAL   array local, comecando em x29 + desloc (tam elementos)
-     CL_VET_PARAM   array recebido como parametro: o slot em x29 + desloc
-                    guarda o endereco do array e, 8 bytes depois, o tamanho
+     CL_VET_GLOBAL  array global (var_<nome> no BSS)
+     CL_VET_LOCAL   array local, comecando em x29 + desloc
 */
 typedef enum {
     CL_GLOBAL,
     CL_LOCAL,
     CL_VET_GLOBAL,
-    CL_VET_LOCAL,
-    CL_VET_PARAM
+    CL_VET_LOCAL
 } ClasseVar;
 
 /*
    op: '+', '-', '*', '/', '<', '>' ou 'e' (igualdade ==)
    ND_INDICE: nome[esq]
-   classe/desloc/tam: preenchidos pela analise semantica para ND_VAR e
-   ND_INDICE
+   classe/desloc: preenchidos pela analise semantica para ND_VAR e ND_INDICE
 */
 typedef struct Exp {
     TipoExp tipo;
@@ -363,7 +356,6 @@ typedef struct Exp {
     int nargs;
     ClasseVar classe;
     int desloc;
-    int tam;
 } Exp;
 
 typedef enum {
@@ -388,7 +380,6 @@ typedef struct Cmd {
     struct Cmd *prox;
     ClasseVar classe;
     int desloc;
-    int tam;
 } Cmd;
 
 // declaracao de variavel (global ou local): var nome = exp; ou var nome[tam];
@@ -403,7 +394,6 @@ typedef struct VarDecl {
 typedef struct Funcao {
     char *nome;
     char **params;
-    int *params_vetor;  // 1 se o parametro i e um array (nome[])
     int nparams;
     VarDecl *locais;
     int nlocais;
@@ -522,7 +512,6 @@ static void libera_funcao(Funcao *f) {
     }
 
     free(f->params);
-    free(f->params_vetor);
     free(f->nome);
     libera_vars(f->locais);
     libera_cmds(f->cmds);
@@ -1060,18 +1049,7 @@ static void analisa_parametros(Funcao *f) {
         }
 
         f->params = realoca(f->params, (f->nparams + 1) * sizeof(char *));
-        f->params_vetor = realoca(f->params_vetor, (f->nparams + 1) * sizeof(int));
-        f->params[f->nparams] = copia_str(tok->lexema);
-        f->params_vetor[f->nparams] = 0;
-        f->nparams++;
-
-        // parametro array: nome[]
-        if (token_atual()->tipo == TK_COLCH_ESQ) {
-            avanca();
-            verifica_prox_token(TK_COLCH_DIR, "']' (parametro array e declarado como nome[])");
-            if (erro_sintatico) return;
-            f->params_vetor[f->nparams - 1] = 1;
-        }
+        f->params[f->nparams++] = copia_str(tok->lexema);
 
         if (token_atual()->tipo != TK_VIRGULA) break;
         avanca();
@@ -1256,8 +1234,7 @@ static void imprime_programa(Programa *p) {
         Funcao *f = d->fun;
         printf("fun %s(", f->nome);
         for (int i = 0; i < f->nparams; i++) {
-            printf("%s%s%s", i > 0 ? ", " : "", f->params[i],
-                f->params_vetor[i] ? "[]" : "");
+            printf("%s%s", i > 0 ? ", " : "", f->params[i]);
         }
         printf(") {\n");
         imprime_vars(f->locais, 1);
@@ -1277,10 +1254,9 @@ static void imprime_programa(Programa *p) {
 // Analise semantica: tabelas de simbolos
 //
 // A tabela global guarda variaveis globais e funcoes (com o numero de
-// parametros e quais deles sao arrays). Durante a analise do corpo de uma
-// funcao existe tambem uma tabela local com parametros e variaveis locais e
-// seus deslocamentos no registro de ativacao. A busca de variaveis olha a
-// tabela local primeiro.
+// parametros). Durante a analise do corpo de uma funcao existe tambem uma
+// tabela local com parametros e variaveis locais e seus deslocamentos no
+// registro de ativacao. A busca de variaveis olha a tabela local primeiro.
 
 typedef enum {
     SIM_GLOBAL,
@@ -1292,10 +1268,8 @@ typedef struct {
     char *nome;
     TipoSimbolo tipo;
     int nparams;
-    int *params_vetor;  // funcoes: 1 se o parametro i e array
     int desloc;
-    int vetor;          // 0 escalar, 1 array, 2 array recebido como parametro
-    int tam;            // arrays: numero de elementos
+    int tam;            // 0 para escalar; numero de elementos para array
 } Simbolo;
 
 typedef struct {
@@ -1347,11 +1321,11 @@ static Tabela tab_global;
 static Tabela *tab_local;   // NULL fora de funcoes (bloco main)
 
 static int eh_vetor(ClasseVar c) {
-    return c == CL_VET_GLOBAL || c == CL_VET_LOCAL || c == CL_VET_PARAM;
+    return c == CL_VET_GLOBAL || c == CL_VET_LOCAL;
 }
 
 // resolve uma variavel (local primeiro, depois global) e anota sua classe
-static int resolve_variavel(const char *nome, ClasseVar *classe, int *desloc, int *tam) {
+static int resolve_variavel(const char *nome, ClasseVar *classe, int *desloc) {
     Simbolo *s = busca(tab_local, nome);
 
     if (!s) {
@@ -1369,13 +1343,12 @@ static int resolve_variavel(const char *nome, ClasseVar *classe, int *desloc, in
     }
 
     if (s->tipo == SIM_GLOBAL) {
-        *classe = s->vetor ? CL_VET_GLOBAL : CL_GLOBAL;
+        *classe = s->tam ? CL_VET_GLOBAL : CL_GLOBAL;
     } else {
-        *classe = s->vetor == 2 ? CL_VET_PARAM : s->vetor ? CL_VET_LOCAL : CL_LOCAL;
+        *classe = s->tam ? CL_VET_LOCAL : CL_LOCAL;
     }
 
     *desloc = s->desloc;
-    *tam = s->tam;
     return 1;
 }
 
@@ -1383,7 +1356,7 @@ static int verifica_exp(Exp *e) {
     if (!e || e->tipo == ND_CONST) return 1;
 
     if (e->tipo == ND_VAR) {
-        if (!resolve_variavel(e->nome, &e->classe, &e->desloc, &e->tam)) return 0;
+        if (!resolve_variavel(e->nome, &e->classe, &e->desloc)) return 0;
 
         if (eh_vetor(e->classe)) {
             fprintf(stderr, "Erro semantico: array '%s' usado sem indice.\n", e->nome);
@@ -1394,7 +1367,7 @@ static int verifica_exp(Exp *e) {
     }
 
     if (e->tipo == ND_INDICE) {
-        if (!resolve_variavel(e->nome, &e->classe, &e->desloc, &e->tam)) return 0;
+        if (!resolve_variavel(e->nome, &e->classe, &e->desloc)) return 0;
 
         if (!eh_vetor(e->classe)) {
             fprintf(stderr, "Erro semantico: '%s' nao e um array e nao pode ser indexada.\n", e->nome);
@@ -1424,23 +1397,9 @@ static int verifica_exp(Exp *e) {
             return 0;
         }
 
+        // um array passado como argumento cai no erro "usado sem indice"
         for (int i = 0; i < e->nargs; i++) {
-            Exp *a = e->args[i];
-
-            if (!s->params_vetor || !s->params_vetor[i]) {
-                if (!verifica_exp(a)) return 0;
-                continue;
-            }
-
-            // parametro array: o argumento deve ser o nome de um array
-            if (a->tipo != ND_VAR ||
-                !resolve_variavel(a->nome, &a->classe, &a->desloc, &a->tam) ||
-                !eh_vetor(a->classe)) {
-                fprintf(stderr,
-                    "Erro semantico: o parametro %d de '%s' espera o nome de um array.\n",
-                    i + 1, e->nome);
-                return 0;
-            }
+            if (!verifica_exp(e->args[i])) return 0;
         }
 
         return 1;
@@ -1454,7 +1413,7 @@ static int verifica_cmds(Cmd *c) {
         if (!verifica_exp(c->exp)) return 0;
 
         if (c->tipo == CMD_ATRIB) {
-            if (!resolve_variavel(c->nome, &c->classe, &c->desloc, &c->tam)) return 0;
+            if (!resolve_variavel(c->nome, &c->classe, &c->desloc)) return 0;
 
             if (c->indice && !eh_vetor(c->classe)) {
                 fprintf(stderr, "Erro semantico: '%s' nao e um array e nao pode ser indexada.\n", c->nome);
@@ -1486,8 +1445,6 @@ static int verifica_cmds(Cmd *c) {
      locais       -> deslocamentos acumulados a partir de 0
      X29/X30      -> T
      parametro j  -> T + 16 + 16 * j
-   Um parametro array ocupa o mesmo slot de 16 bytes: o endereco do array
-   em T + 16 + 16 * j e o tamanho 8 bytes depois.
 */
 static int analisa_funcao(Funcao *f) {
     Tabela local = {0};
@@ -1501,7 +1458,6 @@ static int analisa_funcao(Funcao *f) {
     // a funcao entra na tabela antes do corpo para permitir recursao direta
     Simbolo *sf = adiciona(&tab_global, f->nome, SIM_FUNCAO, 0);
     sf->nparams = f->nparams;
-    sf->params_vetor = f->params_vetor;
 
     int desloc = 0;
     for (VarDecl *v = f->locais; v; v = v->prox) {
@@ -1516,8 +1472,7 @@ static int analisa_funcao(Funcao *f) {
                 f->params[j], f->nome);
             ok = 0;
         } else {
-            Simbolo *s = adiciona(&local, f->params[j], SIM_LOCAL, f->tam_locais + 16 + 16 * j);
-            s->vetor = f->params_vetor[j] ? 2 : 0;
+            adiciona(&local, f->params[j], SIM_LOCAL, f->tam_locais + 16 + 16 * j);
         }
     }
 
@@ -1535,7 +1490,6 @@ static int analisa_funcao(Funcao *f) {
         ok = verifica_exp(v->expressao);
 
         Simbolo *s = adiciona(&local, v->nome, SIM_LOCAL, v->desloc);
-        s->vetor = v->tam ? 1 : 0;
         s->tam = v->tam;
     }
 
@@ -1562,7 +1516,6 @@ static int analisa_semantica(Programa *p) {
         if (!verifica_exp(d->var->expressao)) return 0;
 
         Simbolo *s = adiciona(&tab_global, d->var->nome, SIM_GLOBAL, 0);
-        s->vetor = d->var->tam ? 1 : 0;
         s->tam = d->var->tam;
     }
 
@@ -1575,7 +1528,7 @@ static int analisa_semantica(Programa *p) {
 //   <codigo esq>; empilha X0; <codigo dir>; desempilha esq em X1; X1 op X0
 // Globais ficam na secao BSS com prefixo "var_" e funcoes usam o rotulo
 // "fun_<nome>", para nao colidirem com rotulos do runtime (loop, sair...).
-// X2, X3, X4 e X9 sao usados como temporarios (enderecos, tamanhos).
+// X2, X3 e X9 sao usados como temporarios (enderecos e valores).
 
 static int contador_rotulos = 0;
 
@@ -1627,29 +1580,14 @@ static void gera_acessa_escalar(FILE *f, const char *instr, const char *nome,
     }
 }
 
-// X2 = endereco do primeiro elemento do array, X3 = numero de elementos
-// (nao altera X0 nem X1)
-static void gera_base_vetor(FILE *f, const char *nome, ClasseVar classe, int desloc, int tam) {
+// X2 = endereco do primeiro elemento do array (nao altera X0 nem X1)
+static void gera_base_vetor(FILE *f, const char *nome, ClasseVar classe, int desloc) {
     if (classe == CL_VET_GLOBAL) {
         fprintf(f, "    adrp x2, var_%s@PAGE\n", nome);
         fprintf(f, "    add x2, x2, var_%s@PAGEOFF\n", nome);
-        gera_mov(f, "x3", tam);
-    } else if (classe == CL_VET_LOCAL) {
-        gera_end_frame(f, desloc);
-        gera_mov(f, "x3", tam);
     } else {
-        // parametro: o slot guarda o endereco e, 8 bytes depois, o tamanho
         gera_end_frame(f, desloc);
-        fputs("    ldr x3, [x2, #8]\n", f);
-        fputs("    ldr x2, [x2]\n", f);
     }
-}
-
-// indice (em reg) fora de 0..X3-1 desvia para erro_indice; a comparacao sem
-// sinal tambem pega indices negativos
-static void gera_verifica_indice(FILE *f, const char *reg) {
-    fprintf(f, "    cmp %s, x3\n", reg);
-    fputs("    b.hs erro_indice\n", f);
 }
 
 static void gera_exp(FILE *f, Exp *e) {
@@ -1666,8 +1604,7 @@ static void gera_exp(FILE *f, Exp *e) {
     // leitura de v[i]: indice em X0, endereco do elemento = X2 + X0 * 8
     if (e->tipo == ND_INDICE) {
         gera_exp(f, e->esq);
-        gera_base_vetor(f, e->nome, e->classe, e->desloc, e->tam);
-        gera_verifica_indice(f, "x0");
+        gera_base_vetor(f, e->nome, e->classe, e->desloc);
         fputs("    ldr x0, [x2, x0, lsl #3]\n", f);
         return;
     }
@@ -1676,16 +1613,8 @@ static void gera_exp(FILE *f, Exp *e) {
     // chama a funcao e depois remove os parametros da pilha
     if (e->tipo == ND_CHAMADA) {
         for (int i = e->nargs - 1; i >= 0; i--) {
-            Exp *a = e->args[i];
-
-            if (a->tipo == ND_VAR && eh_vetor(a->classe)) {
-                // array: endereco e tamanho no mesmo slot de 16 bytes
-                gera_base_vetor(f, a->nome, a->classe, a->desloc, a->tam);
-                fputs("    stp x2, x3, [sp, #-16]!\n", f);
-            } else {
-                gera_exp(f, a);
-                fputs("    str x0, [sp, #-16]!\n", f);
-            }
+            gera_exp(f, e->args[i]);
+            fputs("    str x0, [sp, #-16]!\n", f);
         }
 
         fprintf(f, "    bl fun_%s\n", e->nome);
@@ -1715,7 +1644,7 @@ static void gera_exp(FILE *f, Exp *e) {
 
 /*
    v[i] op= E: calcula o indice, empilha, calcula E, desempilha o indice em
-   X1 e so entao obtem o endereco do array, verifica o indice e grava.
+   X1 e so entao obtem o endereco do array e grava.
    Nas atribuicoes compostas o valor antigo e lido do mesmo endereco.
 */
 static void gera_atrib_elemento(FILE *f, Cmd *c) {
@@ -1724,17 +1653,16 @@ static void gera_atrib_elemento(FILE *f, Cmd *c) {
     gera_exp(f, c->exp);
     fputs("    ldr x1, [sp], #16\n", f);
 
-    gera_base_vetor(f, c->nome, c->classe, c->desloc, c->tam);
-    gera_verifica_indice(f, "x1");
+    gera_base_vetor(f, c->nome, c->classe, c->desloc);
 
     if (c->op != '=') {
-        fputs("    ldr x4, [x2, x1, lsl #3]\n", f);
+        fputs("    ldr x3, [x2, x1, lsl #3]\n", f);
 
         switch (c->op) {
-            case '+': fputs("    add x0, x4, x0\n", f); break;
-            case '-': fputs("    sub x0, x4, x0\n", f); break;
-            case '*': fputs("    mul x0, x4, x0\n", f); break;
-            case '/': fputs("    sdiv x0, x4, x0\n", f); break;
+            case '+': fputs("    add x0, x3, x0\n", f); break;
+            case '-': fputs("    sub x0, x3, x0\n", f); break;
+            case '*': fputs("    mul x0, x3, x0\n", f); break;
+            case '/': fputs("    sdiv x0, x3, x0\n", f); break;
         }
     }
 
@@ -1836,7 +1764,7 @@ static int gera_assembly(const char *caminho, Programa *p) {
         Simbolo *s = &tab_global.v[i];
 
         if (s->tipo == SIM_GLOBAL) {
-            fprintf(f, "    .lcomm var_%s, %d, 3\n", s->nome, s->vetor ? 8 * s->tam : 8);
+            fprintf(f, "    .lcomm var_%s, %d, 3\n", s->nome, s->tam ? 8 * s->tam : 8);
         }
     }
 

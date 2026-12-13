@@ -32,19 +32,15 @@ programas da Atividade 09, como regressão.
 var v[10];              // global ou local, tamanho constante, começa zerado
 v[i] = 5;  v[i] += 2;  v[i]++;
 x = v[i] * 2;
-fun soma(v[], n) { ... }   // parâmetro array (por referência)
-soma(v, 10);               // na chamada, só o nome do array
 ```
 
-- O índice é verificado em tempo de execução. Um índice fora de `0..N-1`
-  (inclusive negativo) imprime `Erro: indice de array fora dos limites` e
-  encerra o programa com código 1. Isso vale também para arrays recebidos
-  como parâmetro, porque a chamada passa o endereço e o tamanho do array.
-- Erros de compilação: array usado sem índice, indexar um escalar, atribuir
-  direto a um array, passar escalar onde se espera array (e vice-versa) e
-  tamanho que não é constante entre 1 e 100000.
-- Arrays não têm inicialização na declaração e não podem ser retornados por
-  funções.
+- O índice não é verificado (como em C): acessar fora de `0..N-1` é
+  comportamento indefinido.
+- Arrays não podem ser passados para funções, retornados nem inicializados
+  na declaração. Uma função pode usar um array global.
+- Erros de compilação: array usado sem índice (inclusive como argumento),
+  indexar um escalar, atribuir direto a um array e tamanho que não é
+  constante entre 1 e 100000.
 
 ## Uso de LLM
 Claude (Anthropic) foi usado para implementar a extensão de arrays sobre o

@@ -36,31 +36,6 @@ teste_exec() {
     fi
 }
 
-# teste_exec_erro <nome> <trecho esperado na saida de erro>
-# o programa compila, mas deve terminar com erro em tempo de execucao
-teste_exec_erro() {
-    nome=$1
-    trecho=$2
-    bin="tests/out_$nome"
-
-    if ! ./fun "tests/$nome.fun" > /dev/null 2> "tests/out_$nome.err"; then
-        erro "$nome" "o compilador falhou"; return
-    fi
-    if ! clang -o "$bin" "tests/$nome.s" 2>> "tests/out_$nome.err"; then
-        erro "$nome" "falha ao montar/ligar"; return
-    fi
-
-    if "./$bin" > /dev/null 2> "tests/out_$nome.run"; then
-        erro "$nome" "o programa deveria ter terminado com erro"; return
-    fi
-
-    if grep -q "$trecho" "tests/out_$nome.run"; then
-        ok "$nome"
-    else
-        erro "$nome" "saida de erro sem '$trecho'"
-    fi
-}
-
 # teste_erro <nome> <trecho esperado na mensagem de erro>
 # o compilador deve falhar e a mensagem deve conter o trecho
 teste_erro() {
@@ -85,20 +60,16 @@ teste_exec arr_compostos       1319
 teste_exec arr_ordena          123579
 teste_exec arr_crivo           25
 teste_exec arr_fib_memo        2880067194370816120
-teste_exec arr_repassa         12
 teste_exec arr_indice_expr     50
 teste_exec arr_grande          46
-teste_exec_erro arr_erro_limite        "fora dos limites"
-teste_exec_erro arr_erro_negativo      "fora dos limites"
-teste_exec_erro arr_erro_limite_param  "fora dos limites"
 teste_erro arr_erro_sem_indice         "Erro semantico"
 teste_erro arr_erro_indexa_escalar     "Erro semantico"
 teste_erro arr_erro_atrib_array        "Erro semantico"
-teste_erro arr_erro_espera_array       "Erro semantico"
-teste_erro arr_erro_espera_escalar     "Erro semantico"
+teste_erro arr_erro_passa_array        "Erro semantico"
 teste_erro arr_erro_tamanho_zero       "Erro sintatico"
 teste_erro arr_erro_tamanho_variavel   "Erro sintatico"
 teste_erro arr_erro_inicializado       "Erro sintatico"
+teste_erro arr_erro_param_array        "Erro sintatico"
 
 # extensoes da Atividade 10
 teste_exec t1_fatorial       120
